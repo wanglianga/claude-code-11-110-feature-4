@@ -84,3 +84,113 @@ export interface TradeInfo {
   filled_at: string;
   settlement_attempt_id: number;
 }
+
+// ---------------- 打包交付站 ----------------
+export interface PackingWallet {
+  id: number;
+  name: string;
+}
+
+export interface PackingSettledTrade {
+  item_id: number;
+  item_title: string;
+  wallet_id: number;
+  wallet_name: string;
+  sale_price: number;
+  filled_at: string;
+  registered: boolean;
+}
+
+export interface PackingItemInfo {
+  id: number;
+  item_no: string;
+  auction_item_id: number;
+  auction_title: string | null;
+  sale_price: number | null;
+  wallet_id: number;
+  wallet_name: string;
+  width: number;
+  height: number;
+  status: string;
+  version: number;
+  prev_width: number | null;
+  prev_height: number | null;
+  box_no: string | null;
+}
+
+export interface FreeRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  area: number;
+}
+
+export interface PackingPlacementInfo {
+  item_no: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  scanned: boolean;
+  scanned_at: string | null;
+}
+
+export interface PackingBoxInfo {
+  id: number;
+  box_no: string;
+  wallet_id: number;
+  wallet_name: string;
+  status: string;
+  price: number;
+  box_width: number;
+  box_height: number;
+  version: number;
+  manifest_hash: string | null;
+  sealed_at: string | null;
+  shipped_at: string | null;
+  placements: PackingPlacementInfo[];
+  free: FreeRect[];
+  scanned_count: number;
+  total_count: number;
+}
+
+export interface PlanPlacement {
+  key: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface PlanBox {
+  index: number;
+  placements: PlanPlacement[];
+  free: FreeRect[];
+}
+
+export interface PackingPlanInfo {
+  id: number;
+  wallet_id: number;
+  wallet_name: string;
+  strategy: string;
+  box_count: number;
+  cost: number;
+  candidates: number;
+  feasible: boolean;
+  reason: string | null;
+  status: string;
+  order: string[];
+  boxes: PlanBox[];
+  created_at: string;
+}
+
+export interface PackingEventInfo {
+  id: number;
+  kind: string;
+  wallet_id: number;
+  box_id: number | null;
+  packing_item_id: number | null;
+  detail: string;
+  created_at: string;
+}

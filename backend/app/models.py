@@ -20,6 +20,7 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    Text,
     UniqueConstraint,
     text,
 )
@@ -182,3 +183,174 @@ class CrashPoint(Base):
     name: Mapped[str] = mapped_column(String(64), primary_key=True)
     enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     fired: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+# ================================================================ 打包交付站
+#
+# 成交物送到打包台后，交付员要先核实「装进哪箱、放在图上哪个位置」，
+# 封箱数才是运费依据。数据模型对应题目约束：
+# - 每件实物带成交单归属（auction_item_id + wallet_id）与唯一物品号 item_no；
+# - 箱内只装同一买方（box.wallet_id 与 placement 复核对齐）；
+# - 平面单层、不可旋转不可堆叠 -> 只存 (x,y,w,h) 矩形，缺少 z 即天然单层；
+# - 「草稿不占实物」：Plan/Placement 是草稿，真正占用只发生在扫码（scanned=True）；
+# - 「封后清单不可改」：封箱后 placement 冻结，需拆封才能改；
+# - 「只有实扫且封箱清单可交运」：ship 校验 SEALED + 全部 scanned + 清单哈希一致。
+
+
+class PackingItem(Base):
+    """打包台上的实物：由一条已成交（SETTLED）交易登记而来，带唯一物品号。"""
+
+    __tablename__ = "packing_items"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # 唯一物品号（贴纸/条码），扫码以此为准，绝不是出价号
+    item_no: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    # 成交单归属：一条 SETTLED 拍品只对应一件实物
+    auction_item_id: Mapped[int] = mapped_column(
+        ForeignKey("auction_items.id"), unique=True, nullable=False
+    )
+    wallet_id: Mapped[int] = mapped_column(ForeignKey("wallets.id"), nullable=False, index=True)
+    # 含保护包装的外廓尺寸（厘米），仅矩形处理，不猜真实易碎性
+    width: Mapped[int] = mapped_column(Integer, nullable=False)
+    height: Mapped[int] = mapped_column(Integer, nullable=False)
+    # REGISTERED 已登记在台 -> PACKED 已扫码入草稿箱 -> SEALED 已封箱 -> SHIPPED 已发运
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="REGISTERED")
+    # 尺寸更正审计：记录上一次尺寸，便于核成交物
+    prev_width: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    prev_height: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    __table_args__ = (
+        CheckConstraint("width > 0 AND height > 0", name="ck_packing_item_dims_pos"),
+        CheckConstraint(
+            "status IN ('REGISTERED','PACKED','SEALED','SHIPPED')",
+            name="ck_packing_item_status",
+        ),
+    )
+
+
+class PackingBox(Base):
+    """一个包装箱：DRAFT 草稿箱（不占实物）-> SEALED 已封 -> SHIPPED 已发运。"""
+
+    __tablename__ = "packing_boxes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    box_no: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    wallet_id: Mapped[int] = mapped_column(ForeignKey("wallets.id"), nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="DRAFT")
+    price: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
+    # 封箱时刻清单哈希：发运前复核，防止封后被动过
+    manifest_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    sealed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    shipped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        CheckConstraint("status IN ('DRAFT','SEALED','SHIPPED')", name="ck_packing_box_status"),
+        CheckConstraint("price >= 0", name="ck_packing_box_price_nonneg"),
+    )
+
+
+class PackingPlacement(Base):
+    """箱内一件货物的实际坐标。scanned=False 为草稿摆放；True 为实扫占用。"""
+
+    __tablename__ = "packing_placements"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    box_id: Mapped[int] = mapped_column(ForeignKey("packing_boxes.id"), nullable=False, index=True)
+    packing_item_id: Mapped[int] = mapped_column(
+        ForeignKey("packing_items.id"), nullable=False, index=True
+    )
+    # 实扫位置（厘米，箱内左下角为原点，x 向右、y 向上）
+    x: Mapped[int] = mapped_column(Integer, nullable=False)
+    y: Mapped[int] = mapped_column(Integer, nullable=False)
+    w: Mapped[int] = mapped_column(Integer, nullable=False)
+    h: Mapped[int] = mapped_column(Integer, nullable=False)
+    scanned: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    scanned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    __table_args__ = (
+        UniqueConstraint("box_id", "packing_item_id", name="uq_placement_box_item"),
+        # 原子争抢同物：同一实物全局最多被一个箱「实扫占用」
+        Index(
+            "uq_scanned_placement_per_item",
+            "packing_item_id",
+            unique=True,
+            postgresql_where=text("scanned = true"),
+        ),
+        CheckConstraint("x >= 0 AND y >= 0 AND w > 0 AND h > 0", name="ck_placement_geom"),
+    )
+
+
+class PackingPlan(Base):
+    """一次布局建议（草稿）。持久化以便展示实际坐标/空区/候选量，并识别封后旧稿。"""
+
+    __tablename__ = "packing_plans"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    wallet_id: Mapped[int] = mapped_column(ForeignKey("wallets.id"), nullable=False, index=True)
+    strategy: Mapped[str] = mapped_column(String(32), nullable=False)
+    box_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    cost: Mapped[int] = mapped_column(Integer, nullable=False)
+    candidates: Mapped[int] = mapped_column(Integer, nullable=False)
+    feasible: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # 实际坐标、空区与顺序（JSON 文本），前端据此画图
+    layout_json: Mapped[str] = mapped_column(Text, nullable=False)
+    # PROPOSED 仅建议 -> APPLIED 已生成草稿箱 -> STALE 失效（之后又有更新/封箱）
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="PROPOSED")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        CheckConstraint("status IN ('PROPOSED','APPLIED','STALE')", name="ck_plan_status"),
+    )
+
+
+class PackingBoxPlan(Base):
+    """草稿箱与来源布局的关联，用于「封后旧稿」核对。"""
+
+    __tablename__ = "packing_box_plans"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    box_id: Mapped[int] = mapped_column(
+        ForeignKey("packing_boxes.id"), unique=True, nullable=False
+    )
+    plan_id: Mapped[int] = mapped_column(ForeignKey("packing_plans.id"), nullable=False, index=True)
+    box_index: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class PackingShipment(Base):
+    """发运登记：每箱至多一条，杜绝重复发运。"""
+
+    __tablename__ = "packing_shipments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    shipment_no: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    box_id: Mapped[int] = mapped_column(
+        ForeignKey("packing_boxes.id"), unique=True, nullable=False
+    )
+    wallet_id: Mapped[int] = mapped_column(ForeignKey("wallets.id"), nullable=False)
+    manifest_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class PackingEvent(Base):
+    """打包台操作流水：登记/更正/出草稿/扫码/封箱/拆封/发运，供核对展示。"""
+
+    __tablename__ = "packing_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    wallet_id: Mapped[int] = mapped_column(ForeignKey("wallets.id"), nullable=False, index=True)
+    box_id: Mapped[int | None] = mapped_column(ForeignKey("packing_boxes.id"), nullable=True)
+    packing_item_id: Mapped[int | None] = mapped_column(
+        ForeignKey("packing_items.id"), nullable=True
+    )
+    detail: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

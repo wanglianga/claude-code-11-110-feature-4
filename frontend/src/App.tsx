@@ -6,6 +6,7 @@ import ItemDetailPage from "./pages/ItemDetailPage";
 import WalletPage from "./pages/WalletPage";
 import HostConsolePage from "./pages/HostConsolePage";
 import TradesPage from "./pages/TradesPage";
+import PackingPage from "./pages/PackingPage";
 import ClockBar from "./components/ClockBar";
 import type { ReactNode } from "react";
 
@@ -28,6 +29,7 @@ export default function App() {
           <Link to="/">行情大厅</Link>
           <Link to="/wallet">我的钱包/预留</Link>
           <Link to="/trades">成交单</Link>
+          <Link to="/packing">打包交付站</Link>
           {user?.is_host && <Link to="/host">主持台</Link>}
         </nav>
         <div className="topbar-right">
@@ -52,6 +54,7 @@ export default function App() {
           <Route path="/items/:id" element={<RequireAuth><ItemDetailPage /></RequireAuth>} />
           <Route path="/wallet" element={<RequireAuth><WalletPage /></RequireAuth>} />
           <Route path="/trades" element={<RequireAuth><TradesPage /></RequireAuth>} />
+          <Route path="/packing" element={<RequireAuth><PackingPage /></RequireAuth>} />
           <Route path="/host" element={<RequireAuth hostOnly><HostConsolePage /></RequireAuth>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

@@ -3,6 +3,12 @@ import type {
   ClockInfo,
   FrozenRow,
   ItemInfo,
+  PackingBoxInfo,
+  PackingEventInfo,
+  PackingItemInfo,
+  PackingPlanInfo,
+  PackingSettledTrade,
+  PackingWallet,
   TokenInfo,
   TradeInfo,
   WalletInfo,
@@ -98,4 +104,86 @@ export const api = {
   frozen: () => request<FrozenRow[]>("GET", "/api/wallet/frozen"),
   myTrades: () => request<TradeInfo[]>("GET", "/api/wallet/trades"),
   allTrades: () => request<TradeInfo[]>("GET", "/api/wallet/all-trades"),
+
+  // ---------------- 打包交付站 ----------------
+  packingWallets: () => request<PackingWallet[]>("GET", "/api/packing/wallets"),
+  packingSettledTrades: () =>
+    request<PackingSettledTrade[]>("GET", "/api/packing/settled-trades"),
+  packingItems: (walletId?: number) =>
+    request<PackingItemInfo[]>(
+      "GET",
+      walletId != null ? `/api/packing/items?wallet_id=${walletId}` : "/api/packing/items"
+    ),
+  packingBoxes: (walletId?: number) =>
+    request<PackingBoxInfo[]>(
+      "GET",
+      walletId != null ? `/api/packing/boxes?wallet_id=${walletId}` : "/api/packing/boxes"
+    ),
+  packingPlans: (walletId?: number) =>
+    request<PackingPlanInfo[]>(
+      "GET",
+      walletId != null ? `/api/packing/plans?wallet_id=${walletId}` : "/api/packing/plans"
+    ),
+  packingEvents: (walletId?: number) =>
+    request<PackingEventInfo[]>(
+      "GET",
+      walletId != null ? `/api/packing/events?wallet_id=${walletId}` : "/api/packing/events"
+    ),
+  packingRegister: (payload: {
+    auction_item_id: number;
+    item_no: string;
+    width: number;
+    height: number;
+  }) => request<PackingItemInfo>("POST", "/api/packing/items", { ...payload, idem_key: newIdemKey() }),
+  packingCorrect: (
+    itemId: number,
+    width: number,
+    height: number,
+    expectedVersion: number
+  ) =>
+    request<PackingItemInfo>("PATCH", `/api/packing/items/${itemId}`, {
+      width,
+      height,
+      expected_version: expectedVersion,
+      idem_key: newIdemKey(),
+    }),
+  packingPlan: (walletId: number, strategy: string) =>
+    request<PackingPlanInfo>("POST", "/api/packing/plans", {
+      wallet_id: walletId,
+      strategy,
+    }),
+  packingApply: (planId: number) =>
+    request<{ plan_id: number; boxes: { box_no: string; index: number }[] }>(
+      "POST",
+      `/api/packing/plans/${planId}/apply`,
+      { idem_key: newIdemKey() }
+    ),
+  packingScan: (boxNo: string, itemNo: string, x?: number, y?: number) =>
+    request<Record<string, unknown>>("POST", "/api/packing/scan", {
+      box_no: boxNo,
+      item_no: itemNo,
+      x: x ?? null,
+      y: y ?? null,
+      idem_key: newIdemKey(),
+    }),
+  packingRemove: (boxNo: string, itemNo: string) =>
+    request<Record<string, unknown>>("POST", "/api/packing/remove", {
+      box_no: boxNo,
+      item_no: itemNo,
+      idem_key: newIdemKey(),
+    }),
+  packingSeal: (boxNo: string) =>
+    request<Record<string, unknown>>("POST", `/api/packing/boxes/${boxNo}/seal`, {
+      idem_key: newIdemKey(),
+    }),
+  packingUnseal: (boxNo: string) =>
+    request<Record<string, unknown>>("POST", `/api/packing/boxes/${boxNo}/unseal`),
+  packingShip: (boxNo: string) =>
+    request<Record<string, unknown>>("POST", `/api/packing/boxes/${boxNo}/ship`, {
+      idem_key: newIdemKey(),
+    }),
+  packingDemo: () => request<{ wallet_id: number; items: PackingItemInfo[] }>(
+    "POST",
+    "/api/packing/demo"
+  ),
 };

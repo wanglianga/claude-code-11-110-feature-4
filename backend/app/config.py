@@ -19,6 +19,13 @@ class Settings(BaseSettings):
     # 打开调试钩子（测试环境开启：崩溃注入、提交前停滞）
     debug: bool = False
 
+    # 打包交付站：平面单层、不可旋转/堆叠；箱 100×100，每箱 10 积分，最多 2 箱、上限 20
+    pack_box_width: int = 100
+    pack_box_height: int = 100
+    pack_price_per_box: int = 10
+    pack_max_boxes: int = 2
+    pack_budget: int = 20
+
 
 @lru_cache
 def get_settings() -> Settings:

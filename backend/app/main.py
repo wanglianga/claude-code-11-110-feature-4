@@ -17,7 +17,7 @@ from .config import get_settings
 from .db import SessionLocal, engine
 from .errors import DomainError
 from .models import Base
-from .routers import auth, bids, clock, debug, items, wallet
+from .routers import auth, bids, clock, debug, items, packing, wallet
 from .seed import seed_all
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -96,5 +96,6 @@ app.include_router(clock.router)
 app.include_router(items.router)
 app.include_router(bids.router)
 app.include_router(wallet.router)
+app.include_router(packing.router)
 if settings.debug:
     app.include_router(debug.router)

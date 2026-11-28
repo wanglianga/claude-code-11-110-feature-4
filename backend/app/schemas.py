@@ -151,3 +151,157 @@ class TradeOut(BaseModel):
     sale_price: int
     filled_at: datetime
     settlement_attempt_id: int
+
+
+# ================================================================ 打包交付站
+class PackingRegisterIn(BaseModel):
+    """由一条已成交交易登记实物：唯一物品号 + 含保护包装的外廓尺寸。"""
+
+    auction_item_id: int
+    item_no: str = Field(min_length=1, max_length=64)
+    width: int = Field(gt=0, le=10_000)
+    height: int = Field(gt=0, le=10_000)
+    idem_key: str = Field(min_length=8, max_length=64)
+
+
+class PackingDimensionIn(BaseModel):
+    width: int = Field(gt=0, le=10_000)
+    height: int = Field(gt=0, le=10_000)
+    expected_version: int
+    idem_key: str = Field(min_length=8, max_length=64)
+
+
+class PackingItemOut(BaseModel):
+    id: int
+    item_no: str
+    auction_item_id: int
+    auction_title: str | None = None
+    sale_price: int | None = None
+    wallet_id: int
+    wallet_name: str
+    width: int
+    height: int
+    status: str
+    version: int
+    prev_width: int | None = None
+    prev_height: int | None = None
+    box_no: str | None = None  # 若已实扫入箱，显示所在箱号
+
+
+class FreeRectOut(BaseModel):
+    x: int
+    y: int
+    w: int
+    h: int
+    area: int
+
+
+class PlacementOut(BaseModel):
+    item_no: str
+    x: int
+    y: int
+    w: int
+    h: int
+    scanned: bool
+    scanned_at: datetime | None = None
+
+
+class BoxOut(BaseModel):
+    id: int
+    box_no: str
+    wallet_id: int
+    wallet_name: str
+    status: str
+    price: int
+    box_width: int
+    box_height: int
+    version: int
+    manifest_hash: str | None = None
+    sealed_at: datetime | None = None
+    shipped_at: datetime | None = None
+    placements: list[PlacementOut] = Field(default_factory=list)
+    free: list[FreeRectOut] = Field(default_factory=list)
+    scanned_count: int
+    total_count: int
+
+
+class PlanPlacementOut(BaseModel):
+    key: str
+    x: int
+    y: int
+    w: int
+    h: int
+
+
+class PlanBoxOut(BaseModel):
+    index: int
+    placements: list[PlanPlacementOut]
+    free: list[FreeRectOut]
+
+
+class PackingPlanIn(BaseModel):
+    wallet_id: int
+    strategy: str = Field(default="auto", pattern="^(auto|shelf|search)$")
+
+
+class PackingPlanOut(BaseModel):
+    id: int
+    wallet_id: int
+    wallet_name: str
+    strategy: str
+    box_count: int
+    cost: int
+    candidates: int
+    feasible: bool
+    reason: str | None = None
+    status: str
+    order: list[str] = Field(default_factory=list)
+    boxes: list[PlanBoxOut] = Field(default_factory=list)
+    created_at: datetime
+
+
+class PackingScanIn(BaseModel):
+    box_no: str
+    item_no: str
+    # 省略坐标时采用当前草稿位置；交付员可覆盖为实扫位置
+    x: int | None = Field(default=None, ge=0)
+    y: int | None = Field(default=None, ge=0)
+    idem_key: str = Field(min_length=8, max_length=64)
+
+
+class PackingRemoveIn(BaseModel):
+    box_no: str
+    item_no: str
+    idem_key: str = Field(min_length=8, max_length=64)
+
+
+class PackingApplyIn(BaseModel):
+    idem_key: str = Field(min_length=8, max_length=64)
+
+
+class PackingSealIn(BaseModel):
+    idem_key: str = Field(min_length=8, max_length=64)
+
+
+class PackingShipIn(BaseModel):
+    idem_key: str = Field(min_length=8, max_length=64)
+
+
+class PackingEventOut(BaseModel):
+    id: int
+    kind: str
+    wallet_id: int
+    box_id: int | None = None
+    packing_item_id: int | None = None
+    detail: str
+    created_at: datetime
+
+
+class PackingSettledTradeOut(BaseModel):
+    item_id: int
+    item_title: str
+    wallet_id: int
+    wallet_name: str
+    sale_price: int
+    filled_at: datetime
+    registered: bool
